@@ -1,3 +1,8 @@
+from core_engine.tokenizer import tokenizer
+from core_engine.lexical_searcher import LexicalSearcher
+from core_engine.inverted_index import InvertedIndex
+import psutil
+import numpy as np
 import argparse
 import gc
 import json
@@ -15,13 +20,6 @@ from pathlib import Path
 REPO_ROOT = str(Path(__file__).resolve().parents[1])
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
-
-import numpy as np
-import psutil
-
-from core_engine.inverted_index import InvertedIndex
-from core_engine.lexical_searcher import LexicalSearcher
-from core_engine.tokenizer import tokenizer
 
 
 BEIR_URL = (
@@ -310,6 +308,7 @@ def run_dense_arm(
         device=device,
         model_kwargs=model_kwargs if model_kwargs else None,
     )
+    model.max_seq_length = 512
 
     safe_model = model_name.replace("/", "__")
     emb_path = os.path.join(cache_dir, dataset_name, f"embs_{safe_model}.npy")
@@ -337,7 +336,9 @@ def run_dense_arm(
             for d in doc_ids
         ]
         print(
-            f"[{dataset_name}] Encoding {len(doc_ids):,} docs with {model_name} on {device} ({dtype_str})..."
+            f"[{dataset_name}] Encoding {len(doc_ids):,} docs with {model_name} on {
+                device
+            } ({dtype_str})..."
         )
         t0 = time.perf_counter()
         doc_embs = model.encode(
@@ -417,7 +418,9 @@ def run_reranker_arm(
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(
-        f"Reranking top-{rerank_top_k} hybrid candidates with {reranker_name} on {device}..."
+        f"Reranking top-{rerank_top_k} hybrid candidates with {reranker_name} on {
+            device
+        }..."
     )
     reranker = CrossEncoder(reranker_name, device=device)
     if device == "cuda":
