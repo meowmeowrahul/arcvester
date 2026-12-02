@@ -1,8 +1,3 @@
-from core_engine.tokenizer import tokenizer
-from core_engine.lexical_searcher import LexicalSearcher
-from core_engine.inverted_index import InvertedIndex
-import psutil
-import numpy as np
 import argparse
 import gc
 import json
@@ -20,6 +15,13 @@ from pathlib import Path
 REPO_ROOT = str(Path(__file__).resolve().parents[1])
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
+
+import numpy as np  # noqa: E402
+import psutil  # noqa: E402
+
+from core_engine.inverted_index import InvertedIndex  # noqa: E402
+from core_engine.lexical_searcher import LexicalSearcher  # noqa: E402
+from core_engine.tokenizer import tokenizer  # noqa: E402
 
 
 BEIR_URL = (
@@ -85,10 +87,18 @@ def peak_rss_mb() -> float:
     return round(val / 1024.0, 1)
 
 
+LOCAL_DATASETS = {"arxiv_silver_synth", "arxiv_golden"}
+
+
 def load_beir(dataset_name: str, cache_dir: str = "data/beir"):
     os.makedirs(cache_dir, exist_ok=True)
     ds_dir = os.path.join(cache_dir, dataset_name)
     if not os.path.exists(ds_dir):
+        if dataset_name in LOCAL_DATASETS:
+            raise FileNotFoundError(
+                f"Missing local dataset {ds_dir}. Generate it first with: "
+                "python eval/build_golden_benchmark.py"
+            )
         zip_path = os.path.join(cache_dir, f"{dataset_name}.zip")
         print(f"Downloading BEIR/{dataset_name}...")
         urllib.request.urlretrieve(BEIR_URL.format(name=dataset_name), zip_path)
@@ -142,7 +152,15 @@ def score_run(
     seed: int = 42,
 ):
     qids = sorted(qrels.keys())
-    per_q = {"ndcg@10": [], "recall@10": [], "recall@100": [], "mrr@10": []}
+    per_q = {
+        "ndcg@10": [],
+        "recall@10": [],
+        "recall@100": [],
+        "mrr@10": [],
+        "success@1": [],
+        "success@5": [],
+        "success@10": [],
+    }
 
     for qid in qids:
         rel_docs = qrels[qid]
@@ -177,6 +195,9 @@ def score_run(
                 rr = 1.0 / rank
                 break
         per_q["mrr@10"].append(rr)
+        per_q["success@1"].append(1.0 if any(d in rel_docs for d in ranked[:1]) else 0.0)
+        per_q["success@5"].append(1.0 if any(d in rel_docs for d in ranked[:5]) else 0.0)
+        per_q["success@10"].append(1.0 if any(d in rel_docs for d in ranked[:10]) else 0.0)
 
     rng = np.random.default_rng(seed)
     summary = {}
@@ -190,6 +211,54 @@ def score_run(
             "ci95": [round(float(lo), 4), round(float(hi), 4)],
         }
     return summary, per_q
+
+
+def load_manifest_slices(dataset_name: str, cache_dir: str) -> dict[str, dict[str, str]]:
+    """Loads overlap_bucket & style metadata per qid if a benchmark manifest is present."""
+    ds_dir = os.path.join(cache_dir, dataset_name)
+    for fname in ("silver_manifest.json", "golden_manifest.json"):
+        mpath = os.path.join(ds_dir, fname)
+        if os.path.exists(mpath):
+            with open(mpath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            qmap = data.get("queries", data) if isinstance(data, dict) else {}
+            if isinstance(qmap, dict):
+                return {
+                    str(qid): {
+                        "overlap_bucket": str(meta.get("overlap_bucket", "unknown")),
+                        "style": str(meta.get("style", "unknown")),
+                    }
+                    for qid, meta in qmap.items()
+                    if isinstance(meta, dict)
+                }
+    return {}
+
+
+def compute_slice_metrics(
+    per_q: dict[str, list[float]],
+    qids: list[str],
+    slice_meta: dict[str, dict[str, str]],
+) -> dict:
+    if not slice_meta:
+        return {}
+    out = {}
+    for field in ("overlap_bucket", "style"):
+        grouped: dict[str, list[int]] = defaultdict(list)
+        for i, qid in enumerate(qids):
+            val = slice_meta.get(qid, {}).get(field)
+            if val and val != "unknown":
+                grouped[val].append(i)
+        if grouped:
+            out[field] = {}
+            for val, idxs in sorted(grouped.items()):
+                out[field][val] = {
+                    "n": len(idxs),
+                    "mrr@10": round(float(np.mean([per_q["mrr@10"][i] for i in idxs])), 4),
+                    "success@10": round(
+                        float(np.mean([per_q["success@10"][i] for i in idxs])), 4
+                    ),
+                }
+    return out
 
 
 def paired_delta_ci(
@@ -464,7 +533,9 @@ def pct_summary(lat_by_qid: dict[str, float]) -> dict:
 def main():
     p = argparse.ArgumentParser()
     p.add_argument(
-        "--dataset", default="scifact", choices=["scifact", "scidocs", "trec-covid"]
+        "--dataset",
+        default="scifact",
+        choices=["scifact", "scidocs", "trec-covid", "arxiv_silver_synth", "arxiv_golden"],
     )
     p.add_argument("--model", default="sentence-transformers/all-MiniLM-L6-v2")
     p.add_argument(
@@ -523,6 +594,9 @@ def main():
     dense_m, dense_pq = score_run(dense_run, qrels, seed=args.seed)
     hybrid_m, hybrid_pq = score_run(hybrid_run, qrels, seed=args.seed)
 
+    qids_sorted = sorted(qrels.keys())
+    slice_meta = load_manifest_slices(args.dataset, args.cache_dir)
+
     arms = {
         "arcvester_bm25": {
             "metrics": bm25_m,
@@ -539,6 +613,10 @@ def main():
             "latency_ms": pct_summary(hybrid_lat),
         },
     }
+    if slice_meta:
+        arms["arcvester_bm25"]["slices"] = compute_slice_metrics(bm25_pq, qids_sorted, slice_meta)
+        arms[f"dense:{args.model}"]["slices"] = compute_slice_metrics(dense_pq, qids_sorted, slice_meta)
+        arms[f"hybrid_rrf:{args.model}"]["slices"] = compute_slice_metrics(hybrid_pq, qids_sorted, slice_meta)
 
     deltas = {
         "dense_minus_bm25": paired_delta_ci(
@@ -549,6 +627,17 @@ def main():
         ),
         "hybrid_minus_dense": paired_delta_ci(
             dense_pq["ndcg@10"], hybrid_pq["ndcg@10"], seed=args.seed
+        ),
+    }
+    mrr_deltas = {
+        "dense_minus_bm25": paired_delta_ci(
+            bm25_pq["mrr@10"], dense_pq["mrr@10"], seed=args.seed
+        ),
+        "hybrid_minus_bm25": paired_delta_ci(
+            bm25_pq["mrr@10"], hybrid_pq["mrr@10"], seed=args.seed
+        ),
+        "hybrid_minus_dense": paired_delta_ci(
+            dense_pq["mrr@10"], hybrid_pq["mrr@10"], seed=args.seed
         ),
     }
 
@@ -564,17 +653,26 @@ def main():
         )
         rr_total_lat = {qid: hybrid_lat[qid] + rr_only_lat[qid] for qid in queries}
         rr_m, rr_pq = score_run(rr_run, qrels, seed=args.seed)
-        arms[f"hybrid+rerank:{args.reranker}"] = {
+        rr_entry = {
             "metrics": rr_m,
             "rerank_top_k": args.rerank_top_k,
             "rerank_only_latency_ms": pct_summary(rr_only_lat),
             "latency_ms": pct_summary(rr_total_lat),
         }
+        if slice_meta:
+            rr_entry["slices"] = compute_slice_metrics(rr_pq, qids_sorted, slice_meta)
+        arms[f"hybrid+rerank:{args.reranker}"] = rr_entry
         deltas["rerank_minus_hybrid"] = paired_delta_ci(
             hybrid_pq["ndcg@10"], rr_pq["ndcg@10"], seed=args.seed
         )
         deltas["rerank_minus_dense"] = paired_delta_ci(
             dense_pq["ndcg@10"], rr_pq["ndcg@10"], seed=args.seed
+        )
+        mrr_deltas["rerank_minus_hybrid"] = paired_delta_ci(
+            hybrid_pq["mrr@10"], rr_pq["mrr@10"], seed=args.seed
+        )
+        mrr_deltas["rerank_minus_dense"] = paired_delta_ci(
+            dense_pq["mrr@10"], rr_pq["mrr@10"], seed=args.seed
         )
 
     scorecard = {
@@ -593,6 +691,7 @@ def main():
         },
         "arms": arms,
         "paired_ndcg10_deltas": deltas,
+        "paired_mrr10_deltas": mrr_deltas,
         "peak_rss_mb": peak_rss_mb(),
     }
 
@@ -605,17 +704,18 @@ def main():
 
     print("\n=== Scorecard Summary ===")
     print(
-        f"{'Arm':<48} {'nDCG@10':>8} {'R@10':>8} {'R@100':>8} {'MRR@10':>8} {'p50 ms':>8}"
+        f"{'Arm':<48} {'nDCG@10':>8} {'S@1':>8} {'S@10':>8} {'R@100':>8} {'MRR@10':>8} {'p50 ms':>8}"
     )
     for name, info in arms.items():
         m = info["metrics"]
         ndcg = m["ndcg@10"]["mean"]
-        r10 = m["recall@10"]["mean"]
+        s1 = m["success@1"]["mean"]
+        s10 = m["success@10"]["mean"]
         r100 = m["recall@100"]["mean"]
         mrr = m["mrr@10"]["mean"]
         p50 = info["latency_ms"]["p50"]
         print(
-            f"{name:<48} {ndcg:>8.4f} {r10:>8.4f} {r100:>8.4f} {mrr:>8.4f} {p50:>8.2f}"
+            f"{name:<48} {ndcg:>8.4f} {s1:>8.4f} {s10:>8.4f} {r100:>8.4f} {mrr:>8.4f} {p50:>8.2f}"
         )
 
     print("\nPaired nDCG@10 deltas (95% bootstrap CI):")
