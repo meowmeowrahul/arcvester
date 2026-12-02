@@ -423,10 +423,9 @@ def generate_queries_local_llm(
         qid = f"synth_{idx:04d}"
         queries[qid] = record
         if idx % 50 == 0 or idx == total_target:
-            print(
-                f"  [{idx}/{total_target}] {qid} ({style}, cont={
-                    record['abstract_containment']:.2f}) -> {record['query'][:65]}..."
-            )
+            cont = record["abstract_containment"]
+            q_preview = record["query"][:65]
+            print(f"  [{idx}/{total_target}] {qid} ({style}, cont={cont:.2f}) -> {q_preview}...")
 
     gen_meta = {
         "generator_model": model_id,
@@ -625,7 +624,7 @@ def main():
         device,
         seed=args.seed,
         max_title_jaccard=args.max_title_jaccard,
-        max_abs_containment=args.max_abs_containment,
+        max_abs_containment=args.max_abstract_containment,
     )
     dataset_stats = {
         "total_corpus_docs": len(all_rows),
