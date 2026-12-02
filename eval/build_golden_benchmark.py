@@ -10,7 +10,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SUBSET_PATH = REPO_ROOT / "dataset" / "processed" / "subset_150k.parquet"
+SUBSET_PATH = REPO_ROOT / "data" / "processed" / "subset_150k.parquet"
 OUTPUT_DIR = REPO_ROOT / "data" / "beir" / "arxiv_silver_synth"
 TARGET_SAMPLES = 320
 SEED = 42
@@ -77,10 +77,43 @@ Search Query:""",
 STYLES = list(STYLE_PROMPTS.keys())
 
 _STOPWORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has",
-    "have", "how", "in", "into", "is", "it", "its", "of", "on", "or", "that",
-    "the", "their", "this", "to", "using", "via", "was", "we", "what", "when",
-    "where", "which", "who", "why", "with",
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "by",
+    "for",
+    "from",
+    "has",
+    "have",
+    "how",
+    "in",
+    "into",
+    "is",
+    "it",
+    "its",
+    "of",
+    "on",
+    "or",
+    "that",
+    "the",
+    "their",
+    "this",
+    "to",
+    "using",
+    "via",
+    "was",
+    "we",
+    "what",
+    "when",
+    "where",
+    "which",
+    "who",
+    "why",
+    "with",
 }
 
 
@@ -128,7 +161,9 @@ def overlap_bucket(abs_containment: float) -> str:
     return "high"
 
 
-def filter_train_near_duplicates(df_rows: list[dict], test_rows: list[dict]) -> tuple[list[dict], int]:
+def filter_train_near_duplicates(
+    df_rows: list[dict], test_rows: list[dict]
+) -> tuple[list[dict], int]:
     """Drops test papers whose normalized title matches or closely overlaps any train/val paper."""
     train_norm_titles = set()
     train_cat_tokens: dict[str, list[set[str]]] = defaultdict(list)
@@ -226,7 +261,9 @@ def sample_2026_test_papers(parquet_path: Path, target_count: int, seed: int):
     )
     if not test_rows:
         raise ValueError(
-            f"No eligible test rows (split == 'test', >=30 abstract words) in {parquet_path}"
+            f"No eligible test rows (split == 'test', >=30 abstract words) in {
+                parquet_path
+            }"
         )
 
     by_cat = defaultdict(list)
@@ -234,7 +271,9 @@ def sample_2026_test_papers(parquet_path: Path, target_count: int, seed: int):
         by_cat[r.get("primary_cat") or "unknown"].append(r)
 
     rng = random.Random(seed)
-    quotas = _hamilton_quotas({c: len(rows) for c, rows in by_cat.items()}, target_count)
+    quotas = _hamilton_quotas(
+        {c: len(rows) for c, rows in by_cat.items()}, target_count
+    )
 
     sampled = []
     reserve_by_cat = defaultdict(list)
@@ -385,7 +424,8 @@ def generate_queries_local_llm(
         queries[qid] = record
         if idx % 50 == 0 or idx == total_target:
             print(
-                f"  [{idx}/{total_target}] {qid} ({style}, cont={record['abstract_containment']:.2f}) -> {record['query'][:65]}..."
+                f"  [{idx}/{total_target}] {qid} ({style}, cont={
+                    record['abstract_containment']:.2f}) -> {record['query'][:65]}..."
             )
 
     gen_meta = {
@@ -411,7 +451,11 @@ def generate_queries_local_llm(
 
 
 def write_human_review_sample(
-    output_dir: Path, queries_dict: dict, corpus_by_id: dict[str, dict], n: int = 50, seed: int = SEED
+    output_dir: Path,
+    queries_dict: dict,
+    corpus_by_id: dict[str, dict],
+    n: int = 50,
+    seed: int = SEED,
 ):
     """Exports a stratified 50-query sample for manual answerability & best-match auditing."""
     by_style = defaultdict(list)
@@ -485,7 +529,9 @@ def write_beir_benchmark(
 
     queries_path = output_dir / "queries.jsonl"
     qrels_path = output_dir / "qrels" / "test.tsv"
-    print(f"Writing {len(queries_dict):,} queries to {queries_path} and {qrels_path}...")
+    print(
+        f"Writing {len(queries_dict):,} queries to {queries_path} and {qrels_path}..."
+    )
     with (
         open(queries_path, "w", encoding="utf-8") as f_q,
         open(qrels_path, "w", encoding="utf-8") as f_r,
@@ -537,7 +583,9 @@ def main():
         help="Non-Qwen causal LM for unbiased eval query synthesis",
     )
     p.add_argument("--max-title-jaccard", type=float, default=MAX_TITLE_JACCARD)
-    p.add_argument("--max-abstract-containment", type=float, default=MAX_ABSTRACT_CONTAINMENT)
+    p.add_argument(
+        "--max-abstract-containment", type=float, default=MAX_ABSTRACT_CONTAINMENT
+    )
     p.add_argument(
         "--skip-generation",
         action="store_true",
@@ -549,8 +597,8 @@ def main():
         f"Missing {args.subset_path}. Run build_dataset.py first."
     )
 
-    sampled, reserve_by_cat, all_rows, eligible_count, filtered_dups = sample_2026_test_papers(
-        args.subset_path, args.samples, args.seed
+    sampled, reserve_by_cat, all_rows, eligible_count, filtered_dups = (
+        sample_2026_test_papers(args.subset_path, args.samples, args.seed)
     )
     print(f"Sampled {len(sampled)} papers across primary categories:")
     cat_counts = defaultdict(int)
