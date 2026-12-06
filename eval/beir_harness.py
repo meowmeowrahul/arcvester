@@ -305,8 +305,14 @@ def run_bm25_arm(
 ):
     """Runs BEFORE torch/sentence-transformers are imported for clean RSS measurement."""
     index_path = os.path.join(cache_dir, dataset_name, "arcvester_bm25.pkl")
+    corpus_path = os.path.join(cache_dir, dataset_name, "corpus.jsonl")
     index_sec = 0.0
-    if not os.path.exists(index_path):
+    stale_cache = (
+        os.path.exists(index_path)
+        and os.path.exists(corpus_path)
+        and os.path.getmtime(corpus_path) > os.path.getmtime(index_path)
+    )
+    if not os.path.exists(index_path) or stale_cache:
         print(f"[{dataset_name}] Building Arcvester 1.0 7-byte BM25 index...")
         t0 = time.perf_counter()
         inv = InvertedIndex()
@@ -718,8 +724,21 @@ def main():
             f"{name:<48} {ndcg:>8.4f} {s1:>8.4f} {s10:>8.4f} {r100:>8.4f} {mrr:>8.4f} {p50:>8.2f}"
         )
 
+    if slice_meta:
+        print("\n=== Overlap Bucket Slices (MRR@10 / S@10) ===")
+        for name, info in arms.items():
+            buckets = info.get("slices", {}).get("overlap_bucket", {})
+            if buckets:
+                parts = [
+                    f"{b}(n={v['n']}): {v['mrr@10']:.4f}/{v['success@10']:.4f}"
+                    for b, v in buckets.items()
+                ]
+                print(f"  {name:<44} " + " | ".join(parts))
+
     print("\nPaired nDCG@10 deltas (95% bootstrap CI):")
     print(json.dumps(deltas, indent=2))
+    print("\nPaired MRR@10 deltas (95% bootstrap CI):")
+    print(json.dumps(mrr_deltas, indent=2))
     print(f"\nSaved -> {out_path}")
 
 
