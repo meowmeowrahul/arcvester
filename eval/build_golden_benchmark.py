@@ -18,8 +18,8 @@ TARGET_SAMPLES = 320
 SEED = 42
 
 MAX_TITLE_JACCARD = 0.40
-MAX_ABSTRACT_CONTAINMENT = 0.75
-VAGUE_MAX_ABSTRACT_CONTAINMENT = 0.54
+MAX_ABSTRACT_CONTAINMENT = 0.84
+VAGUE_MAX_ABSTRACT_CONTAINMENT = 0.60
 KEYWORD_MAX_ABSTRACT_CONTAINMENT = 0.85
 MIN_QUERY_WORDS = 4
 MAX_QUERY_WORDS = 22
@@ -36,7 +36,7 @@ STYLE_PROMPTS = {
 Read the paper title and abstract below, then write a single specific research question that a scientist would ask when looking for findings like this paper.
 
 Rules:
-1. Do NOT reuse the exact title or copy phrases verbatim from the abstract; paraphrase concepts.
+1. Do NOT reuse the exact title or copy specialized jargon or phrases from the abstract; rephrase concepts in natural scientific wording.
 2. Do NOT use the paper's coined system, model, dataset, or method acronym or proper name (e.g., if the paper introduces 'TurboAngle', ask about angular KV-cache quantization instead).
 3. Keep the question between 7 and 18 words and end with a question mark (?).
 4. Output ONLY the question text with no quotes, prefixes, or meta-commentary.
@@ -62,7 +62,7 @@ Search Query:""",
 Read the title and abstract below, then write an exploratory search query describing the problem or phenomenon in broader terms.
 
 Rules:
-1. Avoid copying specialized terms verbatim from the title; use broader or synonymous phrasing.
+1. Avoid copying specialized terms or technical jargon from BOTH the title and the abstract; rewrite the core idea using higher-level, conceptual, or synonymous phrasing.
 2. Do NOT use the paper's coined system, model, dataset, or method acronym or proper name.
 3. Keep the query between 8 and 18 words.
 4. Output ONLY the query text with no quotes, prefixes, or meta-commentary.
@@ -393,6 +393,14 @@ _ALLCAPS_NON_ACRONYMS = {
     "all", "can", "deep", "fast", "high", "low", "may", "new", "non", "not",
     "off", "one", "open", "out", "two",
 }
+_GENERIC_EDITORIAL_PREFIXES = {
+    "appendix", "benchmarking", "beyond", "chapter", "comment", "corrigendum",
+    "erratum", "evaluating", "evaluation", "exploring", "introduction", "lessons",
+    "note", "notes", "overview", "part", "perspective", "perspectives", "preface",
+    "rebuttal", "reflections", "reply", "rethinking", "review", "revisiting",
+    "roadmap", "study", "summary", "supplement", "survey", "toward", "towards",
+    "tutorial", "understanding", "update",
+}
 
 
 def extract_coined_title_terms(title: str) -> set[str]:
@@ -449,7 +457,8 @@ def extract_coined_title_terms(title: str) -> set[str]:
                 and low not in _GENERIC_TITLE_ACRONYMS
                 and low not in _STOPWORDS
                 and low not in _ALLCAPS_NON_ACRONYMS
-                and (prefix.isupper() or re.search(r"[a-z][A-Z]", prefix))
+                and low not in _GENERIC_EDITORIAL_PREFIXES
+                and (prefix.isupper() or prefix.istitle() or re.search(r"[a-z][A-Z]", prefix))
             ):
                 coined.add(low)
     return coined
