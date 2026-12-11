@@ -2,3 +2,8 @@
 AGENTS.md
 dataset/
 .contextshrinker
+kaggle/
+__pycache__/
+
+data/
+arxiv-silver-synth/
