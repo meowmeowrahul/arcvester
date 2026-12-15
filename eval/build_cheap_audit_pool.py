@@ -22,7 +22,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from eval.beir_harness import get_model_cfg, load_beir, run_bm25_arm  # noqa: E402
+from eval.beir_harness import (  # noqa: E402
+    doc_ids_sha256,
+    encode_doc_texts_normalized,
+    encode_query_texts_normalized,
+    format_doc_text,
+    get_model_cfg,
+    init_dense_encoder,
+    load_beir,
+    run_bm25_arm,
+    sha256_file,
+    try_load_validated_dense_cache,
+    write_embedding_metadata,
+)
 
 
 DATASET = "arxiv_silver_synth"
@@ -56,71 +68,95 @@ def dense_run_with_resumable_cache(
     batch_size: int,
     checkpoint_docs: int,
     top_k: int,
+    *,
+    emb_cache_dir: Path | None = None,
+    corpus_path: Path | None = None,
+    corpus_sha256: str | None = None,
+    allow_unverified_cache: bool = False,
 ) -> dict[str, list[str]]:
     import faiss
     import numpy as np
     import torch
-    from sentence_transformers import SentenceTransformer
-
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    cfg = get_model_cfg(model_name)
-    model_kwargs = {}
-    if device == "cuda":
-        model_kwargs["torch_dtype"] = torch.float16
-        if cfg["attn_implementation"]:
-            model_kwargs["attn_implementation"] = cfg["attn_implementation"]
-
-    model = SentenceTransformer(
-        model_name,
-        device=device,
-        model_kwargs=model_kwargs or None,
-    )
-    model.max_seq_length = 512
 
     doc_ids = list(corpus)
+    cfg = get_model_cfg(model_name)
+    resolved_corpus_sha = (
+        corpus_sha256
+        if corpus_sha256 is not None
+        else (sha256_file(corpus_path) if corpus_path is not None and corpus_path.exists() else None)
+    )
+    if resolved_corpus_sha is None and not allow_unverified_cache:
+        raise ValueError(
+            "Cannot verify corpus SHA-256 in dense_run_with_resumable_cache: "
+            "pass corpus_path or corpus_sha256 (or allow_unverified_cache=True)."
+        )
+
     safe_model = model_name.replace("/", "__")
-    model_cache = cache_dir / DATASET
+
+    # Validate existing cache or explicit --emb-cache-dir BEFORE loading model onto GPU
+    cached = try_load_validated_dense_cache(
+        dataset_name=DATASET,
+        model_name=model_name,
+        cfg=cfg,
+        doc_ids=doc_ids,
+        corpus_sha256=resolved_corpus_sha,
+        cache_dir=cache_dir,
+        emb_cache_dir=emb_cache_dir,
+        max_seq_length=512,
+        allow_unverified_cache=allow_unverified_cache,
+    )
+
+    model, cfg, device, _, model_revision = init_dense_encoder(
+        model_name, max_seq_length=512
+    )
+
+    model_cache = Path(cache_dir) / DATASET
     model_cache.mkdir(parents=True, exist_ok=True)
     emb_path = model_cache / f"embs_{safe_model}.npy"
     ids_path = model_cache / f"ids_{safe_model}.json"
+    meta_path = model_cache / f"embs_{safe_model}.meta.json"
     partial_path = model_cache / f"embs_{safe_model}.partial.npy"
     progress_path = model_cache / f"embs_{safe_model}.progress.json"
-    fingerprint = corpus_fingerprint(doc_ids, corpus)
+    fingerprint = resolved_corpus_sha or corpus_fingerprint(doc_ids, corpus)
 
-    doc_embs = None
-    if emb_path.exists() and ids_path.exists():
-        cached_ids = json.loads(ids_path.read_text(encoding="utf-8"))
-        if cached_ids == doc_ids:
-            candidate = np.load(emb_path, mmap_mode="r")
-            if candidate.shape[0] == len(doc_ids):
-                print(f"[{model_name}] Using completed embedding cache: {emb_path}")
-                doc_embs = candidate
-
-    if doc_embs is None:
+    if cached is not None:
+        doc_embs, cache_dtype_str, c_emb_path = cached
+        print(f"[{model_name}] Using completed embedding cache ({cache_dtype_str}): {c_emb_path}")
+    else:
         dimension = int(model.get_sentence_embedding_dimension())
         expected_state = {
             "model": model_name,
             "fingerprint": fingerprint,
             "rows": len(doc_ids),
             "dimension": dimension,
+            "dtype": "float16",
+            "max_seq_length": 512,
+            "doc_prefix": cfg["doc_prefix"],
+            "query_prefix": cfg["query_prefix"],
+            "query_prompt_name": cfg["query_prompt_name"],
         }
         completed = 0
         state = None
         if partial_path.exists() and progress_path.exists():
-            state = json.loads(progress_path.read_text(encoding="utf-8"))
+            try:
+                state = json.loads(progress_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                state = None
         if state and all(state.get(k) == v for k, v in expected_state.items()):
             completed = min(int(state.get("completed_rows", 0)), len(doc_ids))
             doc_embs = np.load(partial_path, mmap_mode="r+")
-            if doc_embs.shape != (len(doc_ids), dimension):
+            if doc_embs.shape != (len(doc_ids), dimension) or doc_embs.dtype != np.float16:
                 doc_embs = None
                 completed = 0
+        else:
+            doc_embs = None
         if doc_embs is None:
             partial_path.unlink(missing_ok=True)
             progress_path.unlink(missing_ok=True)
             doc_embs = np.lib.format.open_memmap(
                 partial_path,
                 mode="w+",
-                dtype=np.float32,
+                dtype=np.float16,
                 shape=(len(doc_ids), dimension),
             )
             write_json_atomic(
@@ -136,18 +172,17 @@ def dense_run_with_resumable_cache(
         for start in range(completed, len(doc_ids), checkpoint_docs):
             end = min(start + checkpoint_docs, len(doc_ids))
             texts = [
-                f"{doc_prefix}{corpus[doc_id]['title']} {corpus[doc_id]['text']}".strip()
+                format_doc_text(corpus[doc_id], doc_prefix)
                 for doc_id in doc_ids[start:end]
             ]
-            encoded = model.encode(
-                texts,
-                batch_size=batch_size,
-                show_progress_bar=False,
-                convert_to_numpy=True,
+            encoded = encode_doc_texts_normalized(
+                model, texts, batch_size=batch_size, show_progress_bar=False
             )
-            encoded = np.ascontiguousarray(encoded, dtype=np.float32)
-            faiss.normalize_L2(encoded)
-            doc_embs[start:end] = encoded
+            if not np.isfinite(encoded).all():
+                raise RuntimeError(
+                    f"Non-finite values in encoded batch {start}..{end} for {model_name}"
+                )
+            doc_embs[start:end] = np.ascontiguousarray(encoded.astype(np.float16))
             doc_embs.flush()
             write_json_atomic(
                 progress_path,
@@ -156,28 +191,43 @@ def dense_run_with_resumable_cache(
             print(f"[{model_name}] Cached {end:,}/{len(doc_ids):,} documents.")
 
         del doc_embs
-        os.replace(partial_path, emb_path)
+        # Write ids and meta BEFORE moving partial_path -> emb_path so partial crash stays resumable
+        partial_sha = sha256_file(partial_path)
         write_json_atomic(ids_path, doc_ids)
+        write_embedding_metadata(
+            meta_path,
+            {
+                "model_name": model_name,
+                "model_revision": model_revision,
+                "dataset": DATASET,
+                "corpus_sha256": resolved_corpus_sha,
+                "doc_ids_sha256": doc_ids_sha256(doc_ids),
+                "num_docs": len(doc_ids),
+                "dimension": dimension,
+                "dtype": "float16",
+                "normalized": True,
+                "l2_normalized_before_fp16_cast": True,
+                "max_seq_length": 512,
+                "doc_prefix": cfg["doc_prefix"],
+                "query_prefix": cfg["query_prefix"],
+                "query_prompt_name": cfg["query_prompt_name"],
+                "attn_implementation": cfg["attn_implementation"],
+                "embs_filename": emb_path.name,
+                "embs_sha256": partial_sha,
+                "ids_filename": ids_path.name,
+                "ids_sha256": sha256_file(ids_path),
+            },
+        )
+        os.replace(partial_path, emb_path)
         progress_path.unlink(missing_ok=True)
         doc_embs = np.load(emb_path, mmap_mode="r")
 
     index = faiss.IndexFlatIP(int(doc_embs.shape[1]))
     index.add(np.ascontiguousarray(doc_embs, dtype=np.float32))
 
+    q_embs, _ = encode_query_texts_normalized(model, queries, cfg)
     run: dict[str, list[str]] = {}
-    query_prefix = cfg["query_prefix"]
-    prompt_name = cfg["query_prompt_name"]
-    for qid, query in queries.items():
-        encode_kwargs = {"convert_to_numpy": True, "show_progress_bar": False}
-        if prompt_name:
-            encode_kwargs["prompt_name"] = prompt_name
-            query_text = query
-        else:
-            query_text = f"{query_prefix}{query}"
-        query_emb = np.ascontiguousarray(
-            model.encode([query_text], **encode_kwargs), dtype=np.float32
-        )
-        faiss.normalize_L2(query_emb)
+    for qid, query_emb in q_embs.items():
         _, hits = index.search(query_emb, top_k)
         run[qid] = [doc_ids[i] for i in hits[0] if i >= 0]
 
@@ -203,6 +253,17 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path("data/beir/arxiv_silver_synth/.pool_retrieval_cache"),
     )
+    parser.add_argument(
+        "--emb-cache-dir",
+        type=Path,
+        default=None,
+        help="Optional read-only prebuilt embedding cache folder (e.g. attached Kaggle output).",
+    )
+    parser.add_argument(
+        "--allow-unverified-cache",
+        action="store_true",
+        help="Allow legacy embedding caches lacking .meta.json (skips SHA-256 verification).",
+    )
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--checkpoint-docs", type=int, default=1024)
     parser.add_argument("--top-k", type=int, default=10)
@@ -225,6 +286,7 @@ def main() -> None:
     args = parse_args()
     data_dir = (ROOT / args.data_dir).resolve()
     cache_dir = (ROOT / args.cache_dir).resolve()
+    emb_cache_dir = (ROOT / args.emb_cache_dir).resolve() if args.emb_cache_dir else None
     judge_path = (ROOT / args.judge_output).resolve()
     key_path = (ROOT / args.key_output).resolve()
     if not args.overwrite and (judge_path.exists() or key_path.exists()):
@@ -240,11 +302,12 @@ def main() -> None:
         if line.strip()
     ]
     corpus, all_queries, _ = load_beir(
-        DATASET, cache_dir=str(data_dir.parent)
+        DATASET, cache_dir=str(data_dir.parent), dataset_dir=str(data_dir)
     )
+    corpus_sha = sha256_file(data_dir / "corpus.jsonl")
     queries = {str(row["qid"]): all_queries[str(row["qid"])] for row in review_rows}
-    if len(review_rows) != 50:
-        raise ValueError(f"Expected 50 audit rows, found {len(review_rows)}")
+    if not review_rows:
+        raise ValueError("Expected non-empty human_review_50.jsonl audit rows")
 
     # Keep this first so BM25 indexing/search happens before torch is imported.
     (cache_dir / DATASET).mkdir(parents=True, exist_ok=True)
@@ -256,6 +319,7 @@ def main() -> None:
         k1=1.50,
         top_k=args.top_k,
         cache_dir=str(cache_dir),
+        corpus_path=str(data_dir / "corpus.jsonl"),
     )
     runs = {"arcvester_bm25": bm25_run}
     for system, model_name in MODELS:
@@ -267,6 +331,9 @@ def main() -> None:
             args.batch_size,
             args.checkpoint_docs,
             args.top_k,
+            emb_cache_dir=emb_cache_dir,
+            corpus_sha256=corpus_sha,
+            allow_unverified_cache=args.allow_unverified_cache,
         )
 
     candidate_systems = list(runs)
@@ -328,7 +395,7 @@ def main() -> None:
     mean_pool_size = sum(len(row["candidates"]) for row in judge_rows) / len(judge_rows)
     print(f"Queries: {len(judge_rows)} | mean pool size: {mean_pool_size:.2f}")
     for system in candidate_systems:
-        print(f"Target retrieved by {system}: {target_counts[system]}/50")
+        print(f"Target retrieved by {system}: {target_counts[system]}/{len(judge_rows)}")
     print(f"Judge view: {judge_path}")
     print(f"Private key: {key_path}")
 
