@@ -1,0 +1,85 @@
+{
+  "meta": {
+    "seed1_values": [
+      1
+    ],
+    "seed2_values": [
+      2
+    ],
+    "codex_versions": [
+      "codex-cli 0.172.0"
+    ],
+    "requested_models": [
+      "gpt-6-luna"
+    ],
+    "reported_models": [
+      null
+    ],
+    "reasoning_efforts": [
+      "medium"
+    ],
+    "prompt_sha256s": [
+      "292bc1061418ace44d56a27e242e0c25bb282e7bacbf3486c5e48b4ca7ca94e0"
+    ],
+    "pool_sha256s": [
+      "daa558129c1c8da7c1919aea66e37ca0461ee8d6f07b77b76ad91c8430b293ff"
+    ],
+    "dry_run_flags": [
+      false
+    ],
+    "inconsistencies": {}
+  },
+  "seed_stability": {
+    "num_queries": 306,
+    "num_candidate_pairs": 8660,
+    "candidate_exact_agreement": 0.8092,
+    "candidate_within_1_agreement": 0.9998,
+    "candidate_cohen_kappa": 0.6778,
+    "candidate_weighted_kappa": 0.8279,
+    "candidate_pearson_r": 0.828,
+    "candidate_spearman_rho": 0.7684,
+    "candidate_confusion_matrix_0_to_3": [
+      [
+        2810,
+        622,
+        1,
+        0
+      ],
+      [
+        578,
+        3484,
+        231,
+        0
+      ],
+      [
+        1,
+        193,
+        401,
+        16
+      ],
+      [
+        0,
+        0,
+        10,
+        313
+      ]
+    ],
+    "target_grade_exact_agreement": 0.9837,
+    "target_grade_weighted_kappa": 0.6115,
+    "target_in_best_labels_agreement": {
+      "n": 306,
+      "agreement": 0.9967,
+      "cohen_kappa": 0.6652,
+      "pred_pos_rate": 0.9935,
+      "ref_pos_rate": 0.9967,
+      "confusion": {
+        "tp": 304,
+        "fp": 0,
+        "fn": 1,
+        "tn": 1
+      }
+    },
+    "best_doc_ids_exact_set_match": 0.9379,
+    "best_doc_ids_mean_jaccard": 0.9639
+  }
+}

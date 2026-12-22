@@ -768,9 +768,20 @@ def run_dense_arm(
 
     encode_sec = 0.0
     cache_dtype_str = "float16"
+    embs_sha256 = None
     if cached is not None:
         cached_embs, cache_dtype_str, emb_path = cached
         print(f"[{dataset_name}] Loaded cached embeddings ({cache_dtype_str}) -> {emb_path}")
+        meta_path = emb_path.with_name(f"{emb_path.stem}.meta.json")
+        if meta_path.exists():
+            try:
+                cached_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(cached_meta, dict):
+                    embs_sha256 = cached_meta.get("embs_sha256")
+            except (OSError, json.JSONDecodeError):
+                pass
+        if not embs_sha256:
+            embs_sha256 = sha256_file(emb_path)
         doc_embs = np.ascontiguousarray(cached_embs, dtype="float32")
     else:
         out_dir = Path(cache_dir) / dataset_name
@@ -835,6 +846,7 @@ def run_dense_arm(
         except Exception:
             tmp_emb.unlink(missing_ok=True)
             raise
+        embs_sha256 = tmp_emb_sha
         # Match warm-cache fp16 -> fp32 scoring precision
         doc_embs = np.ascontiguousarray(fp16_embs, dtype="float32")
         del fp16_embs
@@ -875,6 +887,8 @@ def run_dense_arm(
             "vector_bytes_mb": vector_bytes_mb,
             "model_config": cfg,
             "model_revision": model_revision,
+            "emb_cache_path": str(emb_path),
+            "embs_sha256": embs_sha256,
         },
         hw_info,
     )
@@ -924,6 +938,10 @@ def run_reranker_arm(
     if device == "cuda":
         torch.cuda.empty_cache()
     return run, lat_by_qid
+
+
+def _serialize_per_query(per_q: dict[str, list[float]]) -> dict[str, list[float]]:
+    return {metric: [float(v) for v in vals] for metric, vals in per_q.items()}
 
 
 def pct_summary(lat_by_qid: dict[str, float]) -> dict:
@@ -994,6 +1012,12 @@ def main():
         if args.dataset_dir
         else os.path.join(args.cache_dir, args.dataset)
     )
+    corpus_path = os.path.join(ds_dir, "corpus.jsonl")
+    queries_path = os.path.join(ds_dir, "queries.jsonl")
+    qrels_path = os.path.join(ds_dir, "qrels", "test.tsv")
+    corpus_sha256 = sha256_file(corpus_path)
+    queries_sha256 = sha256_file(queries_path)
+    qrels_sha256 = sha256_file(qrels_path)
 
     # 1. BM25 arm runs FIRST (before torch import) for isolated RSS measurement
     bm25_run, bm25_lat, bm25_meta = run_bm25_arm(
@@ -1004,7 +1028,8 @@ def main():
         args.k1,
         eval_top_k,
         args.cache_dir,
-        corpus_path=os.path.join(ds_dir, "corpus.jsonl"),
+        corpus_path=corpus_path,
+        corpus_sha256=corpus_sha256,
     )
 
     # 2. Dense arm
@@ -1018,6 +1043,7 @@ def main():
         args.cache_dir,
         dataset_dir=args.dataset_dir,
         emb_cache_dir=args.emb_cache_dir,
+        corpus_sha256=corpus_sha256,
         allow_unverified_cache=args.allow_unverified_cache,
     )
 
@@ -1044,16 +1070,19 @@ def main():
     arms = {
         "arcvester_bm25": {
             "metrics": bm25_m,
+            "per_query": _serialize_per_query(bm25_pq),
             "latency_ms": pct_summary(bm25_lat),
             **bm25_meta,
         },
         f"dense:{args.model}": {
             "metrics": dense_m,
+            "per_query": _serialize_per_query(dense_pq),
             "latency_ms": pct_summary(dense_lat),
             **dense_meta,
         },
         f"hybrid_rrf:{args.model}": {
             "metrics": hybrid_m,
+            "per_query": _serialize_per_query(hybrid_pq),
             "latency_ms": pct_summary(hybrid_lat),
         },
     }
@@ -1084,6 +1113,17 @@ def main():
             dense_pq["mrr@10"], hybrid_pq["mrr@10"], seed=args.seed
         ),
     }
+    s1_deltas = {
+        "dense_minus_bm25": paired_delta_ci(
+            bm25_pq["success@1"], dense_pq["success@1"], seed=args.seed
+        ),
+        "hybrid_minus_bm25": paired_delta_ci(
+            bm25_pq["success@1"], hybrid_pq["success@1"], seed=args.seed
+        ),
+        "hybrid_minus_dense": paired_delta_ci(
+            dense_pq["success@1"], hybrid_pq["success@1"], seed=args.seed
+        ),
+    }
 
     # 4. Optional cross-encoder reranker arm over top-K hybrid candidates
     if args.reranker:
@@ -1099,6 +1139,7 @@ def main():
         rr_m, rr_pq = score_run(rr_run, qrels, seed=args.seed)
         rr_entry = {
             "metrics": rr_m,
+            "per_query": _serialize_per_query(rr_pq),
             "rerank_top_k": args.rerank_top_k,
             "rerank_only_latency_ms": pct_summary(rr_only_lat),
             "latency_ms": pct_summary(rr_total_lat),
@@ -1118,11 +1159,21 @@ def main():
         mrr_deltas["rerank_minus_dense"] = paired_delta_ci(
             dense_pq["mrr@10"], rr_pq["mrr@10"], seed=args.seed
         )
+        s1_deltas["rerank_minus_hybrid"] = paired_delta_ci(
+            hybrid_pq["success@1"], rr_pq["success@1"], seed=args.seed
+        )
+        s1_deltas["rerank_minus_dense"] = paired_delta_ci(
+            dense_pq["success@1"], rr_pq["success@1"], seed=args.seed
+        )
 
     scorecard = {
         "dataset": args.dataset,
         "num_docs": len(corpus),
         "num_queries": len(queries),
+        "corpus_sha256": corpus_sha256,
+        "queries_sha256": queries_sha256,
+        "qrels_sha256": qrels_sha256,
+        "qids": qids_sorted,
         "seed": args.seed,
         "hardware": hw_info,
         "config": {
@@ -1136,6 +1187,7 @@ def main():
         "arms": arms,
         "paired_ndcg10_deltas": deltas,
         "paired_mrr10_deltas": mrr_deltas,
+        "paired_success1_deltas": s1_deltas,
         "peak_rss_mb": peak_rss_mb(),
     }
 
@@ -1179,6 +1231,8 @@ def main():
     print(json.dumps(deltas, indent=2))
     print("\nPaired MRR@10 deltas (95% bootstrap CI):")
     print(json.dumps(mrr_deltas, indent=2))
+    print("\nPaired Success@1 deltas (95% bootstrap CI):")
+    print(json.dumps(s1_deltas, indent=2))
     print(f"\nSaved -> {out_path}")
 
 
