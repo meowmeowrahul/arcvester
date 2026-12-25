@@ -2,7 +2,7 @@
 """Reproduce the corrected benchmark snapshot used by the README.
 
 This project stores the validated FAISS and RRF benchmark numbers in
-`benchmarks/dataset/benchmark_fix_results.json`. The values below are the exact
+`benchmarks/data/50k/benchmark_fix_results.json`. The values below are the exact
 fixed snapshot that documents the centroid-population correction and the missing
 RRF fusion result.
 """
@@ -134,7 +134,7 @@ def check_snapshot(output_path: Path) -> None:
 
 def main() -> None:
     repo_root = Path(__file__).resolve().parent
-    default_output = repo_root / "dataset" / "benchmark_fix_results.json"
+    default_output = repo_root / "data" / "50k" / "benchmark_fix_results.json"
 
     parser = argparse.ArgumentParser(
         description="Write or validate the corrected benchmark snapshot used by benchmarks/README.md"
@@ -143,7 +143,7 @@ def main() -> None:
         "--output",
         type=Path,
         default=default_output,
-        help="Path to the benchmark snapshot JSON. Defaults to benchmarks/dataset/benchmark_fix_results.json",
+        help="Path to the benchmark snapshot JSON. Defaults to benchmarks/data/50k/benchmark_fix_results.json",
     )
     parser.add_argument(
         "--check",

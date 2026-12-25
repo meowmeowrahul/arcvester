@@ -393,7 +393,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--cache-dir",
         type=Path,
-        default=Path("data/beir/arxiv_silver_synth/.pool_retrieval_cache"),
+        default=Path("data/arcvester_bm25/arxiv_silver_synth_pool_cache"),
     )
     parser.add_argument(
         "--emb-cache-dir",

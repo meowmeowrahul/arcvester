@@ -1,9 +1,23 @@
 .venv
 AGENTS.md
-dataset/
 .contextshrinker
+.bin/
 kaggle/
 __pycache__/
+*.py[cod]
+.bm25_cache/
 
 data/
 arxiv-silver-synth/
+
+# Large generated benchmark JSONs (kept locally, untracked from git)
+benchmarks/data/50k/raw-data.json
+benchmarks/data/50k/sanitized-data.json
+benchmarks/data/50k/tokenized-data.json
+benchmarks/data/50k/inverted-indices.json
+benchmarks/data/10k/raw-data-10k.json
+benchmarks/data/10k/sanitized-10k.json
+
+# Legacy archive assets (consolidated from core_engine/.gitignore)
+archive.zip
+core_engine/archive/*

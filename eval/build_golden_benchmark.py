@@ -12,7 +12,6 @@ import pyarrow.parquet as pq
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SUBSET_PATH = REPO_ROOT / "data" / "processed" / "subset_150k.parquet"
-ALT_SUBSET_PATH = REPO_ROOT / "dataset" / "processed" / "subset_150k.parquet"
 OUTPUT_DIR = REPO_ROOT / "data" / "beir" / "arxiv_silver_synth"
 TARGET_SAMPLES = 320
 SEED = 42
@@ -987,11 +986,8 @@ def main():
     )
     args = p.parse_args()
 
-    if not args.subset_path.exists() and args.subset_path == SUBSET_PATH and ALT_SUBSET_PATH.exists():
-        args.subset_path = ALT_SUBSET_PATH
-
     assert args.subset_path.exists(), (
-        f"Missing {args.subset_path}. Run build_dataset.py first."
+        f"Missing {args.subset_path}. Run scripts/build_dataset.py first."
     )
 
     sampled, reserve_by_cat, total_corpus_docs, eligible_count, filtered_dups = (

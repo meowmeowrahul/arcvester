@@ -1,15 +1,14 @@
-import sys
 import os
+import sys
 import json
+from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-# Get the absolute path of the parent directory
-parent_dir = os.path.abspath("../..")
-
-# Add the parent directory to Python's module search path
-if parent_dir not in sys.path:
-    sys.path.append(parent_dir)
+# Add repository root to Python's module search path regardless of cwd
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 import core_engine.main as SearchEngine
@@ -26,9 +25,10 @@ app.add_middleware(
     allow_headers=["*"],  # Allows all headers
 )
 engine = SearchEngine  # Loads FAISS, BM25, and Data
-indexed_path = "/home/rahul/searchis/core_engine/archive/output-indexed.pkl"
-vectored_path_faiss = "/home/rahul/searchis/core_engine/archive/searchis_index"
-sanitized_path = "/home/rahul/searchis/core_engine/archive/output-oai.json"
+ARCHIVE_DIR = Path(os.environ.get("ARCVESTER_ARCHIVE_DIR", REPO_ROOT / "core_engine" / "archive"))
+indexed_path = os.environ.get("ARCVESTER_INDEXED_PATH", str(ARCHIVE_DIR / "output-indexed.pkl"))
+vectored_path_faiss = os.environ.get("ARCVESTER_FAISS_PATH", str(ARCHIVE_DIR / "searchis_index"))
+sanitized_path = os.environ.get("ARCVESTER_SANITIZED_PATH", str(ARCHIVE_DIR / "output-oai.json"))
 searcher_semantic = SemanticSearcher(vectored_path_faiss)
 searcher_lexical = LexicalSearcher(indexed_path)
 

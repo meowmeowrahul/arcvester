@@ -35,7 +35,7 @@ from eval.analyze_codex_judge import (  # noqa: E402
     unblind_seed,
 )
 
-DEFAULT_JUDGE_DIR = REPO_ROOT / "judge_runs_306"
+DEFAULT_JUDGE_DIR = REPO_ROOT / "data" / "judge_runs" / "full_306"
 DEFAULT_KEY_PATH = (
     REPO_ROOT / "data" / "beir" / "arxiv_silver_synth_full_audit" / "pools_306_key.jsonl"
 )

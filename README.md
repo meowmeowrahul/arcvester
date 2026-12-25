@@ -72,13 +72,20 @@ arcvester/
 │
 ├── [benchmarks/](./benchmarks/README.md)     # Evaluation scripts, synthetic ground-truth datasets, hyperparameter tuning (see dedicated README)
 │   ├── benchmark.ipynb       # Recall/latency benchmarks across pipelines
-│   └── multiprocessor.py     # Parallel evaluation harness
+│   ├── multiprocessor.py     # Parallel evaluation harness
+│   ├── reproduce_benchmark_fix.py  # Validates pinned FAISS/RRF snapshot
+│   ├── data/{10k,50k}/       # Benchmark subsets & pinned snapshots
+│   └── figures/              # Recall, latency, and Pareto plots
 │
 ├── [app/](./app/README.md)            # Deployment layer (see dedicated README)
 │   ├── backend/              # FastAPI microservice
 │   └── frontend/             # Vanilla JS + Tailwind CSS interface
 │
-└── images/               # Architecture diagrams, demo recordings
+├── eval/                     # BEIR harness, blind judge, and scorecard tooling
+├── scripts/                  # Dataset audit/builder and human review UI
+├── docs/                     # Arcvester 2.0 planning docs
+├── data/                     # BEIR corpora, judge_runs/{pilot_50,full_306}, arcvester_bm25/
+└── images/                   # Architecture diagrams, demo recordings
 ```
 
 ---
@@ -89,7 +96,7 @@ arcvester/
 
 - **Python 3.10+**
 - **16 GB RAM** recommended (the engine is optimized for this constraint).
-- **Data Assumption:** To remain within Git limits, this GitHub repository does not contain the full **5 GiB raw JSON dataset**. It only contains a sample of 200 documents in `core_engine/archive-sample-200` and 50K documents in `benchmarks/dataset`. 
+- **Data Assumption:** To remain within Git limits, this GitHub repository does not contain the full **5 GiB raw JSON dataset**. It only contains a sample of 200 documents in `core_engine/archive-sample-200` and pinned benchmark artifacts under `benchmarks/data/` (large raw/sanitized/tokenized JSONs are kept locally and gitignored).
 - **Full Corpus Setup:** To run or build the index on the full dataset, it is assumed you already have the large dataset files placed directly inside the `core_engine/archive/` folder with the following names:
   - `arxiv-metadata-oai-snapshot.json` (the raw 5.3 GB snapshot)
   - `output-oai.json` (the sanitized metadata file)

@@ -2,12 +2,13 @@ import json
 import numpy as np
 import concurrent.futures
 from itertools import product
+from pathlib import Path
 import sys
-import os
 
-parent_dir = os.path.abspath('..')
-if parent_dir not in sys.path:
-    sys.path.append(parent_dir)
+BENCH_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BENCH_DIR.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.append(str(REPO_ROOT))
 
 from core_engine.lexical_searcher import LexicalSearcher 
 worker_queries = None
@@ -40,9 +41,10 @@ def evaluate_parameters(params):
     return local_recall_list
 
 if __name__ == '__main__':
-    ground_truth_path = "/home/rahul/searchis/benchmarks/dataset/ground_truth.json"
-    inverted_indexed_path = "/home/rahul/searchis/benchmarks/dataset/inverted-indices.json"
-    raw_data = "/home/rahul/searchis/benchmarks/dataset/raw-data.json"
+    data_dir = BENCH_DIR / "data" / "50k"
+    ground_truth_path = data_dir / "ground_truth.json"
+    inverted_indexed_path = str(data_dir / "inverted-indices.json")
+    raw_data = data_dir / "raw-data.json"
     queries = []
     doc_ids = []
                     
@@ -80,5 +82,5 @@ if __name__ == '__main__':
 
     print(f"Finished evaluating {len(final_recall_list)} combinations/queries.")
     
-    with open("/home/rahul/searchis/benchmarks/dataset/final_recall_lexical.json","w") as f:
+    with open(data_dir / "final_recall_lexical.json", "w") as f:
         json.dump(final_recall_list, f)

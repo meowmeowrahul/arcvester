@@ -3,12 +3,14 @@ import os
 import random
 import re
 from collections import defaultdict
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-JSON_PATH = "./dataset/arxiv-metadata-oai-snapshot.json"  # update if needed
-OUT_DIR = "./dataset/processed"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+JSON_PATH = REPO_ROOT / "data" / "raw" / "arxiv-metadata-oai-snapshot.json"  # update if needed
+OUT_DIR = REPO_ROOT / "data" / "processed"
 FULL_OUT = os.path.join(OUT_DIR, "corpus_clean.parquet")
 SUBSET_OUT = os.path.join(OUT_DIR, "subset_150k.parquet")
 

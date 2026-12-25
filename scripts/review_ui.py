@@ -17,10 +17,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-DEFAULT_MERGED_INPUT = Path("data/beir/arxiv_silver_synth/human_review_50_merged.jsonl")
-DEFAULT_RAW_INPUT = Path("data/beir/arxiv_silver_synth/human_review_50.jsonl")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MERGED_INPUT = REPO_ROOT / "data/beir/arxiv_silver_synth/human_review_50_merged.jsonl"
+DEFAULT_RAW_INPUT = REPO_ROOT / "data/beir/arxiv_silver_synth/human_review_50.jsonl"
 DEFAULT_INPUT = DEFAULT_MERGED_INPUT if DEFAULT_MERGED_INPUT.exists() else DEFAULT_RAW_INPUT
-DEFAULT_CORPUS = Path("data/beir/arxiv_silver_synth/corpus.jsonl")
+DEFAULT_CORPUS = REPO_ROOT / "data/beir/arxiv_silver_synth/corpus.jsonl"
 
 HTML_PAGE = r"""<!doctype html>
 <html lang="en">

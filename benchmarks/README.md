@@ -28,23 +28,23 @@ The following plots were generated from the benchmark notebook runs to visualize
 
 ### Lexical & LSH Heatmaps
 * **BM25 Parameter Grid Search (Recall@10):**
-  ![Lexical Recall Heatmap](./visualization-images/lexical_recall10_heatmap.png)
+  ![Lexical Recall Heatmap](./figures/lexical_recall10_heatmap.png)
 * **LSH Recall Heatmap:**
-  ![LSH Recall Heatmap](./visualization-images/lsh_recall_heatmap.png)
+  ![LSH Recall Heatmap](./figures/lsh_recall_heatmap.png)
 
 ### LSH Analysis
 * **LSH S-Curve (Probability of collision vs Cosine Similarity):**
-  ![LSH S-Curve](./visualization-images/lsh_s_curve.png)
+  ![LSH S-Curve](./figures/lsh_s_curve.png)
 * **LSH Recall vs Candidate Set Size:**
-  ![LSH Recall vs Candidates](./visualization-images/lsh_recall_vs_candidates.png)
+  ![LSH Recall vs Candidates](./figures/lsh_recall_vs_candidates.png)
 * **LSH Bucket Load Histogram:**
-  ![LSH Bucket Load Histogram](./visualization-images/lsh_bucket_load_histogram.png)
+  ![LSH Bucket Load Histogram](./figures/lsh_bucket_load_histogram.png)
 
 ### FAISS Benchmarks
 * **FAISS Recall vs Latency Sweep:**
-  ![FAISS Recall vs Latency](./visualization-images/faiss_recall_vs_latency.png)
+  ![FAISS Recall vs Latency](./figures/faiss_recall_vs_latency.png)
 * **FAISS Pareto Frontier:**
-  ![FAISS Pareto Frontier](./visualization-images/faiss_pareto.png)
+  ![FAISS Pareto Frontier](./figures/faiss_pareto.png)
 
 ---
 
@@ -123,7 +123,7 @@ The selected `num_bits=256, bands=32` (`r=8`) configuration sits at the optimal 
 
 ## 3. Fusion Evaluation — RRF (Missing Metric Closed)
 
-The fusion metric was missing in earlier drafts. It is now reported explicitly on the same 10K/100-query setup used for LSH tuning (`top_k=10`, `k=60` in RRF). Raw output is stored in `dataset/benchmark_fix_results.json`:
+The fusion metric was missing in earlier drafts. It is now reported explicitly on the same 10K/100-query setup used for LSH tuning (`top_k=10`, `k=60` in RRF). Raw output is stored in `data/50k/benchmark_fix_results.json`:
 
 | Retriever / Fusion | Recall@10 |
 | ------------------ | --------- |

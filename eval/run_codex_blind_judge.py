@@ -31,7 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_POOL_PATH = (
     REPO_ROOT / "data" / "beir" / "arxiv_silver_synth_audit" / "pools_cheap_judge_view.jsonl"
 )
-DEFAULT_OUTPUT_DIR = REPO_ROOT / "judge_runs"
+DEFAULT_OUTPUT_DIR = REPO_ROOT / "data" / "judge_runs" / "pilot_50"
 
 JUDGE_PROMPT_TEMPLATE = """You are judging search results for an academic paper search engine. You will see one search query
 and a list of candidate papers (title + abstract), labelled C01, C02, ... in random order.
@@ -691,7 +691,7 @@ def parse_args() -> argparse.Namespace:
         "--output-dir",
         type=Path,
         default=None,
-        help="Output directory (default: judge_runs/ for live runs, temp dir for --dry-run).",
+        help="Output directory (default: data/judge_runs/pilot_50/ for live runs, temp dir for --dry-run).",
     )
     parser.add_argument(
         "--model",

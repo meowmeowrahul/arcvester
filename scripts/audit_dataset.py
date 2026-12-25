@@ -1,8 +1,10 @@
 import json
 import re
 from collections import Counter
+from pathlib import Path
 
-JSON_PATH = "./dataset/arxiv-metadata-oai-snapshot.json"  # update to your local path
+REPO_ROOT = Path(__file__).resolve().parents[1]
+JSON_PATH = REPO_ROOT / "data" / "raw" / "arxiv-metadata-oai-snapshot.json"  # update to your local path
 
 total = 0
 withdrawn = 0
